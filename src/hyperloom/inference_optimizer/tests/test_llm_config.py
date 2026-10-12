@@ -1458,6 +1458,26 @@ def test_anthropic_completion_posts_to_the_messages_api_when_a_key_is_configured
     assert client.closed, "the HTTP client must be closed once the completion returns"
 
 
+def test_the_http_path_honours_timeout_s(monkeypatch):
+    """Dropping it left httpx's 5 s default, which a reasoning model's reply outlasts."""
+    seen: dict[str, object] = {}
+
+    def _client(**kw):
+        seen.update(kw)
+        return _ClosingAnthropicTransport(_FakeAnthropicResponse(body=_MESSAGE_BODY))
+
+    monkeypatch.setattr(llm_config, "get_anthropic_client", _client)
+    llm_config.anthropic_completion(
+        model="claude-opus-5",
+        messages=[{"role": "user", "content": "hi"}],
+        max_tokens=8,
+        env={_ANTHROPIC_KEY: "sk-ant-key"},
+        timeout_s=60.0,
+    )
+
+    assert seen["timeout"] == 60.0
+
+
 def test_anthropic_completion_sends_temperature_on_the_http_path(monkeypatch):
     """The Messages API accepts it, and callers that ask for a low temperature to pin an output shape must keep getting one."""
     client = _ClosingAnthropicTransport(_FakeAnthropicResponse(body=_MESSAGE_BODY))
