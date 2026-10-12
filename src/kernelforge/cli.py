@@ -1131,6 +1131,10 @@ def forge_loop(
     baseline_json,
 ):
     """Run ONE Forge IterationLoop as a standalone subprocess (CLI-ized kernel backend)."""
+    # Before any session or precheck: every Claude CLI this run spawns must already see the relay.
+    from .llm.reasoning_proxy import maybe_start as _start_reasoning_proxy
+
+    _start_reasoning_proxy(model or os.environ.get("CLAUDE_MODEL", ""))
     long_horizon = _is_long_horizon(max_hours)
     critic_enabled = bool(long_horizon)
     try:
