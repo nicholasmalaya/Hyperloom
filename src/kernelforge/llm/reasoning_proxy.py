@@ -21,9 +21,11 @@ import json
 import logging
 import os
 import secrets
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -77,6 +79,48 @@ def apply_client_environment(port: int, master_key: str, home: Path | None = Non
         data["primaryApiKey"] = master_key
         data["customApiUrl"] = local
         cfg.write_text(json.dumps(data))
+
+
+def build_ca_bundle(dest: Path, default_cafile: str) -> str | None:
+    """Default roots plus the CAs the deployment already trusts, or None when it adds none.
+
+    Deployments hand the corporate CA to the Node CLI via ``NODE_EXTRA_CA_CERTS``; the relay's pip-installed certifi
+    has only public roots, so without this an https gateway fails verification on every call.
+    """
+    extras = [os.environ.get(name, "").strip() for name in ("SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")]
+    extras = [path for path in dict.fromkeys(extras) if path and Path(path).is_file()]
+    if not extras:
+        return None
+    parts = [Path(default_cafile).read_text()] if default_cafile and Path(default_cafile).is_file() else []
+    parts += [Path(path).read_text() for path in extras]
+    dest.write_text("\n".join(parts))
+    return str(dest)
+
+
+def _default_cafile() -> str:
+    bundled = _INSTALL_DIR / "certifi" / "cacert.pem"
+    return str(bundled) if bundled.is_file() else (ssl.get_default_verify_paths().cafile or "")
+
+
+def check_upstream(local_url: str, key: str, model: str, timeout: float = 120.0) -> None:
+    """Send one real request through the relay so a broken upstream fails here, with its own error."""
+    body = json.dumps(
+        {"model": model, "max_tokens": 64, "messages": [{"role": "user", "content": "Reply with OK."}]}
+    ).encode()
+    request = urllib.request.Request(
+        f"{local_url}/v1/messages",
+        data=body,
+        method="POST",
+        headers={"content-type": "application/json", "anthropic-version": "2023-06-01", "x-api-key": key},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout):
+            return
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode(errors="replace")[:1500]
+        raise RuntimeError(f"reasoning proxy cannot reach the gateway: HTTP {error.code}: {detail}") from error
+    except OSError as error:
+        raise RuntimeError(f"reasoning proxy cannot reach the gateway: {error}") from error
 
 
 def _install() -> None:
@@ -138,14 +182,22 @@ def maybe_start(model: str) -> bool:
         LITELLM_MASTER_KEY=master_key,
         **{UPSTREAM_KEY_ENV: os.environ[gateway.key_env]},
     )
+    ca_bundle = build_ca_bundle(_INSTALL_DIR / "ca-bundle.pem", _default_cafile())
+    if ca_bundle:
+        env["SSL_CERT_FILE"] = ca_bundle
     cmd = [sys.executable, "-c", "from litellm.proxy.proxy_cli import run_server; run_server()",
            "--config", str(cfg_path), "--host", "127.0.0.1", "--port", str(_PORT)]
     with open(log_path, "ab") as sink:
         proc = subprocess.Popen(cmd, env=env, stdout=sink, stderr=subprocess.STDOUT)
     atexit.register(proc.terminate)
     _wait_healthy(proc, log_path)
+    try:
+        check_upstream(f"http://127.0.0.1:{_PORT}", master_key, model)
+    except RuntimeError:
+        proc.terminate()
+        raise
     apply_client_environment(_PORT, master_key)
     _started = True
-    print(f"  Reasoning proxy: litellm hosted_vllm/{model} -> {api_base} on 127.0.0.1:{_PORT} (log {log_path})",
-          flush=True)
+    print(f"  Reasoning proxy: litellm hosted_vllm/{model} -> {api_base} on 127.0.0.1:{_PORT} "
+          f"(CA {ca_bundle or 'default'}; log {log_path})", flush=True)
     return True
