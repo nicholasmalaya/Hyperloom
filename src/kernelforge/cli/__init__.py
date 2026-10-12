@@ -15,7 +15,6 @@ from kernelforge.cli.forge_rewrite_command import forge_rewrite
 @click.version_option(package_name="hyperloom-inference_optimizer")
 def main():
     """Kernel Agents — Agentic GPU kernel development system."""
-    pass
 
 
 main.add_command(forge_loop)
