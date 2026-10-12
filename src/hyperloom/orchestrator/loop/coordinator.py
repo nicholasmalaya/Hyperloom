@@ -1203,6 +1203,7 @@ class Coordinator:
                 )
                 call_span.finish(**llm_call_summary(result.metadata))
         except BackendError as exc:
+            log.warning("Coordinator: %s backend turn failed: %s", agent_name, exc)
             if isinstance(exc, LLMCallFailed) and not backend_self_traces:
                 self._trace_reactor_llm_failure(
                     agent_name,
