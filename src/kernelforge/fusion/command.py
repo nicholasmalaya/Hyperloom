@@ -1468,7 +1468,7 @@ def validate_existing_source(
         harness_path=harness_path,
         workdir=repo_root or ".",
         gpu=gpu,
-        env_flags={f: "1" for f in recipe.env_flag.split()},
+        env_flags=dict.fromkeys(recipe.env_flag.split(), "1"),
     )
     return validate_recipe(recipe, runner, target_speedup=target_speedup)
 
@@ -1483,7 +1483,7 @@ def measure_harness_noise(
 ) -> dict[str, object]:
     """Measure how much the same harness varies on this machine."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    flags = {name: "1" for name in env_flags}
+    flags = dict.fromkeys(env_flags, "1")
     speedups: list[float] = []
     eager: list[float] = []
     fused: list[float] = []

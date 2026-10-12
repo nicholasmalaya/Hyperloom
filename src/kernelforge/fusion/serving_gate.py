@@ -98,7 +98,7 @@ def _run_serving_smoke(
     max_model_len: int = 0,
 ) -> tuple[str, str, str]:
     """Wiring-check + CUDA-graph-ON serving smoke for ONE recipe."""
-    flags = {f: "1" for f in recipe.env_flag.split()}
+    flags = dict.fromkeys(recipe.env_flag.split(), "1")
     safe_id = _safe_artifact_id(recipe.pattern_id)
     smoke_block = int(block_size) if int(block_size or 0) > 0 else None
     smoke_mml = int(max_model_len) if int(max_model_len or 0) > 0 else 4096

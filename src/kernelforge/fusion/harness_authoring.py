@@ -161,7 +161,7 @@ def _probe_eager_alignment(
         workdir=repo_root or ".",
         framework_root=repo_root,
         gpu=gpu,
-        env_flags={f: "1" for f in recipe.env_flag.split()},
+        env_flags=dict.fromkeys(recipe.env_flag.split(), "1"),
     )
     report = runner.report(recipe)
     observed = [str(k) for k in (report.get("eager_kernels") or []) if str(k).strip()]
